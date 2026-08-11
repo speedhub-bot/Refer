@@ -25,6 +25,7 @@ from typing import Optional, Dict, Any, List
 
 import aiosqlite
 from aiogram import Bot, Dispatcher, F
+from aiogram.exceptions import TelegramBadRequest, TelegramNetworkError
 from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, 
     InlineKeyboardButton, FSInputFile
@@ -75,7 +76,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 if not BOT_TOKEN:
-    raise RuntimeError("BOT_TOKEN environment variable is required.")
+    raise RuntimeError("BOT_TOKEN environment variable is required. Set BOT_TOKEN in your deploy environment (e.g., Railway Variables).")
 
 # ═══════════════════════════════════════════════════════════════════════
 # FSM STATES
@@ -372,6 +373,18 @@ async def execute_referral(tdata_path: str, bot_username: str, start_param: str,
         return {"success": False, "error": "Failed to execute referral"}
     except Exception as e:
         return {"success": False, "error": str(e)[:120]}
+
+async def download_zip_document(document, destination_path: str):
+    try:
+        await bot.download(document, destination=destination_path)
+        return True, None
+    except TelegramBadRequest as e:
+        return False, f"Telegram error: {e}"
+    except TelegramNetworkError as e:
+        return False, f"Network error: {e}"
+    except Exception as e:
+        logger.exception("Unexpected download error")
+        return False, f"Unexpected error: {e}"
 
 # ═══════════════════════════════════════════════════════════════════════
 # DATABASE
@@ -932,7 +945,8 @@ async def process_user_tdata(message: Message, state: FSMContext):
         return
 
     doc = message.document
-    if not doc.file_name.lower().endswith(".zip"):
+    file_name = (doc.file_name or "").lower()
+    if not file_name.endswith(".zip"):
         await message.answer("❌ Send a valid ZIP file.", parse_mode="HTML")
         return
 
@@ -942,12 +956,14 @@ async def process_user_tdata(message: Message, state: FSMContext):
     os.makedirs(temp_base, exist_ok=True)
     zip_path = os.path.join(temp_base, "upload.zip")
 
-    try:
-        file = await bot.get_file(doc.file_id)
-        await bot.download_file(file.file_path, destination=open(zip_path, 'wb'))
-    except Exception as e:
-        logger.error(f"Download error: {e}")
-        await status_msg.edit_text("❌ Download failed.")
+    ok, error = await download_zip_document(doc, zip_path)
+    if not ok:
+        logger.error(f"Download error: {error}")
+        await status_msg.edit_text(
+            "❌ Download failed.\n\n"
+            "Make sure the file is a valid .zip and not too large, then try again.",
+            parse_mode="HTML"
+        )
         shutil.rmtree(temp_base, ignore_errors=True)
         await state.clear()
         return
@@ -1117,7 +1133,8 @@ async def cb_add_global(callback: CallbackQuery, state: FSMContext):
 @dp.message(AdminState.waiting_global_tdata, F.document)
 async def admin_process_global_tdata(message: Message, state: FSMContext):
     doc = message.document
-    if not doc.file_name.lower().endswith(".zip"):
+    file_name = (doc.file_name or "").lower()
+    if not file_name.endswith(".zip"):
         await message.answer("❌ Send a ZIP file.")
         return
     status_msg = await message.answer("⏳ Processing...")
@@ -1125,11 +1142,13 @@ async def admin_process_global_tdata(message: Message, state: FSMContext):
     temp_base = os.path.join(TEMP_DIR, f"admin_{ts}")
     os.makedirs(temp_base, exist_ok=True)
     zip_path = os.path.join(temp_base, "upload.zip")
-    try:
-        file = await bot.get_file(doc.file_id)
-        await bot.download_file(file.file_path, destination=open(zip_path, 'wb'))
-    except Exception as e:
-        await status_msg.edit_text("❌ Download failed.")
+    ok, error = await download_zip_document(doc, zip_path)
+    if not ok:
+        logger.error(f"Admin ZIP download error: {error}")
+        await status_msg.edit_text(
+            "❌ Download failed.\n\n"
+            "Please ensure this is a valid .zip and try again."
+        )
         shutil.rmtree(temp_base, ignore_errors=True)
         return
     try:
