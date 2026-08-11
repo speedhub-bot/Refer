@@ -1503,7 +1503,7 @@ async def cb_admin_links(callback: CallbackQuery):
         text += f"{status} <code>#{link['id']}</code> {owner} | <b>{link['name']}</b> \u2192 @{link['bot_username']}\n"
         row = [
             InlineKeyboardButton(text=f"\u274c Del #{link['id']}", callback_data=f"cfm_dl:{link['id']}:{page}"),
-            InlineKeyboardButton(text=f"{'\U0001f534 Disable' if link['active'] else '\U0001f7e2 Enable'} #{link['id']}",
+            InlineKeyboardButton(text=f"{'🔴Disable' if link['active'] else '\🟢Enable'} #{link['id']}",
                                callback_data=f"tgl_lk:{link['id']}:{page}")
         ]
         kb.append(row)
