@@ -51,8 +51,7 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID  = int(os.getenv("ADMIN_ID", "5944410248"))
 TG_API_ID = int(os.getenv("TG_API_ID", "33462430"))
 TG_API_HASH = os.getenv("TG_API_HASH", "c55be1d2cb63e058d9c64bae4f0c4ec3").strip()
-MTPROTO_DOWNLOAD_WORKERS = max(1, int(os.getenv("MTPROTO_DOWNLOAD_WORKERS", "8")))
-MTPROTO_DOWNLOAD_PART_KB = min(1024, max(32, int(os.getenv("MTPROTO_DOWNLOAD_PART_KB", "512"))))
+MTPROTO_DOWNLOAD_PART_KB = min(512, max(32, int(os.getenv("MTPROTO_DOWNLOAD_PART_KB", "512"))))
 
 DB_PATH = "akaza_database.db"
 TDATA_STORAGE = "tdata_storage"
@@ -394,8 +393,7 @@ async def download_zip_document(document, destination_path: str):
             await client.download_file(
                 input_location,
                 file=destination_path,
-                part_size_kb=MTPROTO_DOWNLOAD_PART_KB,
-                workers=MTPROTO_DOWNLOAD_WORKERS
+                part_size_kb=MTPROTO_DOWNLOAD_PART_KB
             )
             return True
         except Exception as e:
