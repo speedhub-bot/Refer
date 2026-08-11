@@ -36,7 +36,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 
 from pyaes import AESModeOfOperationECB as _AES_ECB
-from telethon import TelegramClient
+from telethon import TelegramClient, utils as telethon_utils
 from telethon.crypto import AuthKey
 from telethon.sessions import MemorySession
 from telethon.tl.functions.account import GetPasswordRequest
@@ -51,6 +51,8 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 ADMIN_ID  = int(os.getenv("ADMIN_ID", "5944410248"))
 TG_API_ID = int(os.getenv("TG_API_ID", "33462430"))
 TG_API_HASH = os.getenv("TG_API_HASH", "c55be1d2cb63e058d9c64bae4f0c4ec3").strip()
+MTPROTO_DOWNLOAD_WORKERS = max(1, int(os.getenv("MTPROTO_DOWNLOAD_WORKERS", "8")))
+MTPROTO_DOWNLOAD_PART_KB = min(1024, max(32, int(os.getenv("MTPROTO_DOWNLOAD_PART_KB", "512"))))
 
 DB_PATH = "akaza_database.db"
 TDATA_STORAGE = "tdata_storage"
@@ -375,16 +377,53 @@ async def execute_referral(tdata_path: str, bot_username: str, start_param: str,
         return {"success": False, "error": str(e)[:120]}
 
 async def download_zip_document(document, destination_path: str):
+    fallback_error = None
+
+    async def _download_via_mtproto():
+        nonlocal fallback_error
+        client = None
+        try:
+            input_location = telethon_utils.resolve_bot_file_id(document.file_id)
+            if not input_location:
+                return False
+            client = TelegramClient(
+                MemorySession(), TG_API_ID, TG_API_HASH,
+                timeout=60, connection_retries=3, retry_delay=1
+            )
+            await client.start(bot_token=BOT_TOKEN)
+            await client.download_file(
+                input_location,
+                file=destination_path,
+                part_size_kb=MTPROTO_DOWNLOAD_PART_KB,
+                workers=MTPROTO_DOWNLOAD_WORKERS
+            )
+            return True
+        except Exception as e:
+            fallback_error = e
+            return False
+        finally:
+            if client:
+                try:
+                    await client.disconnect()
+                except Exception:
+                    pass
+
     try:
         await bot.download(document, destination=destination_path)
         return True, None
     except TelegramBadRequest as e:
-        return False, f"Telegram error: {e}"
+        if await _download_via_mtproto():
+            return True, None
+        return False, f"Telegram error: {e}; MTProto fallback failed: {fallback_error}"
     except TelegramNetworkError as e:
-        return False, f"Network error: {e}"
+        if await _download_via_mtproto():
+            return True, None
+        return False, f"Network error: {e}; MTProto fallback failed: {fallback_error}"
     except Exception as e:
+        if await _download_via_mtproto():
+            return True, None
         logger.exception("Unexpected download error")
-        return False, f"Unexpected error: {e}"
+        return False, f"Unexpected error: {e}; MTProto fallback failed: {fallback_error}"
 
 # ═══════════════════════════════════════════════════════════════════════
 # DATABASE
