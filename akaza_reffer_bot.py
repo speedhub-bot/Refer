@@ -29,7 +29,7 @@ from aiogram.types import (
     Message, CallbackQuery, InlineKeyboardMarkup, 
     InlineKeyboardButton, FSInputFile
 )
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
@@ -46,10 +46,10 @@ from telethon.tl.types import Channel, Chat
 # ═══════════════════════════════════════════════════════════════════════
 # CONFIGURATION
 # ═══════════════════════════════════════════════════════════════════════
-BOT_TOKEN = "YOUR_BOT_TOKEN_HERE"          # ← REPLACE THIS
-ADMIN_ID  = 5944410248                     # ← Admin Telegram ID
-TG_API_ID = 33462430
-TG_API_HASH = "c55be1d2cb63e058d9c64bae4f0c4ec3"
+BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+ADMIN_ID  = int(os.getenv("ADMIN_ID", "5944410248"))
+TG_API_ID = int(os.getenv("TG_API_ID", "33462430"))
+TG_API_HASH = os.getenv("TG_API_HASH", "c55be1d2cb63e058d9c64bae4f0c4ec3").strip()
 
 DB_PATH = "akaza_database.db"
 TDATA_STORAGE = "tdata_storage"
@@ -73,6 +73,9 @@ logging.basicConfig(
     format="%(asctime)s | %(levelname)s | %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+if not BOT_TOKEN:
+    raise RuntimeError("BOT_TOKEN environment variable is required.")
 
 # ═══════════════════════════════════════════════════════════════════════
 # FSM STATES
@@ -688,27 +691,15 @@ async def cmd_start(message: Message):
     user = message.from_user
     await db.register_user(user.id, user.username or "", user.first_name or "")
     await message.answer(
-        f"👋 <b>Welcome to AKAZA x Reffer, {user.first_name}!</b>
-
-"
-        f"🤖 <b>Features:</b>
-"
-        f"• Upload tdata or use our <b>Global Pool</b>
-"
-        f"• Add your own referral links
-"
-        f"• Auto-validate & execute referrals
-
-"
-        f"📊 <b>Limits:</b>
-"
-        f"• Free: 5 referrals | 1 global/day
-"
-        f"• Premium: 15 referrals | 3 global/day
-"
-        f"• Premium+: Unlimited | Unlimited
-
-"
+        f"👋 <b>Welcome to AKAZA x Reffer, {user.first_name}!</b>\n\n"
+        f"🤖 <b>Features:</b>\n\n"
+        f"• Upload tdata or use our <b>Global Pool</b>\n\n"
+        f"• Add your own referral links\n\n"
+        f"• Auto-validate & execute referrals\n\n"
+        f"📊 <b>Limits:</b>\n\n"
+        f"• Free: 5 referrals | 1 global/day\n\n"
+        f"• Premium: 15 referrals | 3 global/day\n\n"
+        f"• Premium+: Unlimited | Unlimited\n\n"
         f"<i>Global tdata usage & referral limits reset every 24h.</i>",
         reply_markup=main_menu(user.id),
         parse_mode="HTML"
@@ -725,30 +716,16 @@ async def cb_main(callback: CallbackQuery):
 @dp.callback_query(F.data == "menu:tier")
 async def cb_tier(callback: CallbackQuery):
     text = (
-        "💎 <b>AKAZA Tier System</b>
-
-"
-        "🆓 <b>Free</b>
-"
-        "   Referrals: 5 max
-"
-        "   Global Tdata: 1/day
-
-"
-        "⭐ <b>Premium</b>
-"
-        "   Referrals: 15 max
-"
-        "   Global Tdata: 3/day
-
-"
-        "👑 <b>Premium Plus</b>
-"
-        "   Referrals: Unlimited
-"
-        "   Global Tdata: Unlimited
-
-"
+        "💎 <b>AKAZA Tier System</b>\n\n"
+        "🆓 <b>Free</b>\n\n"
+        "   Referrals: 5 max\n\n"
+        "   Global Tdata: 1/day\n\n"
+        "⭐ <b>Premium</b>\n\n"
+        "   Referrals: 15 max\n\n"
+        "   Global Tdata: 3/day\n\n"
+        "👑 <b>Premium Plus</b>\n\n"
+        "   Referrals: Unlimited\n\n"
+        "   Global Tdata: Unlimited\n\n"
         "Contact admin to upgrade."
     )
     await callback.message.edit_text(text, reply_markup=back_to_main(), parse_mode="HTML")
@@ -764,19 +741,12 @@ async def cb_stats(callback: CallbackQuery):
     ref_limit = REFERRAL_LIMITS.get(u['tier'], 5)
     glob_limit = GLOBAL_USE_LIMITS.get(u['tier'], 1)
     text = (
-        f"📊 <b>Your AKAZA Stats</b>
-
-"
-        f"👤 Name: <code>{u['first_name']}</code>
-"
-        f"🔰 Tier: <code>{u['tier'].upper()}</code>
-"
-        f"📤 Referrals: <code>{u['referral_count']} / {ref_limit if u['tier'] != 'premium_plus' else '∞'}</code>
-"
-        f"🌍 Global Uses Today: <code>{u['global_uses_today']} / {glob_limit if u['tier'] != 'premium_plus' else '∞'}</code>
-"
-        f"🚫 Banned: <code>{'YES' if u['banned'] else 'NO'}</code>
-"
+        f"📊 <b>Your AKAZA Stats</b>\n\n"
+        f"👤 Name: <code>{u['first_name']}</code>\n\n"
+        f"🔰 Tier: <code>{u['tier'].upper()}</code>\n\n"
+        f"📤 Referrals: <code>{u['referral_count']} / {ref_limit if u['tier'] != 'premium_plus' else '∞'}</code>\n\n"
+        f"🌍 Global Uses Today: <code>{u['global_uses_today']} / {glob_limit if u['tier'] != 'premium_plus' else '∞'}</code>\n\n"
+        f"🚫 Banned: <code>{'YES' if u['banned'] else 'NO'}</code>\n\n"
     )
     await callback.message.edit_text(text, reply_markup=back_to_main(), parse_mode="HTML")
 
@@ -802,9 +772,7 @@ async def cb_add_user_link(callback: CallbackQuery, state: FSMContext):
         return
     await state.set_state(UserState.waiting_user_link_name)
     await callback.message.edit_text(
-        "➕ <b>Add Your Referral Link</b>
-
-Step 1/2: Send the <b>name</b> for this link:",
+        "➕ <b>Add Your Referral Link</b>\n\nStep 1/2: Send the <b>name</b> for this link:",
         reply_markup=back_to_main(), parse_mode="HTML"
     )
 
@@ -825,11 +793,7 @@ async def user_link_url(message: Message, state: FSMContext):
         return
     lid = await db.add_link(name, url, message.from_user.id)
     await message.answer(
-        f"✅ <b>Link Added!</b>
-
-ID: <code>{lid}</code>
-Name: <code>{name}</code>
-Bot: @{bot_u}",
+        f"✅ <b>Link Added!</b>\n\nID: <code>{lid}</code>\nName: <code>{name}</code>\nBot: @{bot_u}",
         reply_markup=main_menu(message.from_user.id),
         parse_mode="HTML"
     )
@@ -857,9 +821,7 @@ async def cb_refer(callback: CallbackQuery, state: FSMContext):
         return
     await state.set_state(UserState.waiting_tdata_choice)
     await callback.message.edit_text(
-        "🚀 <b>Start Referral</b>
-
-"
+        "🚀 <b>Start Referral</b>\n\n"
         "Choose how to provide tdata session:",
         reply_markup=tdata_choice_kb(),
         parse_mode="HTML"
@@ -905,13 +867,9 @@ async def cb_global_pick_link(callback: CallbackQuery, state: FSMContext):
     existing = await db.is_bot_referred(link['bot_username'])
     if existing:
         await callback.message.edit_text(
-            f"⚠️ <b>Already Referred!</b>
-
-"
-            f"🤖 Bot: @{link['bot_username']}
-"
-            f"👤 By: <code>@{existing['referrer_username'] or existing['referrer_id']}</code>
-"
+            f"⚠️ <b>Already Referred!</b>\n\n"
+            f"🤖 Bot: @{link['bot_username']}\n\n"
+            f"👤 By: <code>@{existing['referrer_username'] or existing['referrer_id']}</code>\n\n"
             f"🕐 {existing['created_at']}",
             reply_markup=back_to_main(), parse_mode="HTML"
         )
@@ -920,21 +878,16 @@ async def cb_global_pick_link(callback: CallbackQuery, state: FSMContext):
     sessions = await db.get_valid_global_sessions()
     if not sessions:
         await callback.message.edit_text(
-            "❌ <b>No global tdata available right now.</b>
-"
+            "❌ <b>No global tdata available right now.</b>\n\n"
             "Please try again later or upload your own.",
             reply_markup=back_to_main(), parse_mode="HTML"
         )
         return
     session = sessions[0]
     await callback.message.edit_text(
-        f"🌍 <b>Using Global Tdata</b>
-"
-        f"👤 Session: <code>{session['tg_first_name'] or 'Unknown'}</code>
-"
-        f"📱 {session['tg_phone'] or 'N/A'}
-
-"
+        f"🌍 <b>Using Global Tdata</b>\n\n"
+        f"👤 Session: <code>{session['tg_first_name'] or 'Unknown'}</code>\n\n"
+        f"📱 {session['tg_phone'] or 'N/A'}\n\n"
         f"🚀 Executing referral to <b>@{link['bot_username']}</b>...",
         parse_mode="HTML"
     )
@@ -943,9 +896,7 @@ async def cb_global_pick_link(callback: CallbackQuery, state: FSMContext):
     )
     if not ref_res.get("success"):
         await callback.message.edit_text(
-            f"❌ <b>Referral Failed!</b>
-
-Reason: <code>{ref_res.get('error')}</code>",
+            f"❌ <b>Referral Failed!</b>\n\nReason: <code>{ref_res.get('error')}</code>",
             reply_markup=back_to_main(), parse_mode="HTML"
         )
         return
@@ -953,13 +904,9 @@ Reason: <code>{ref_res.get('error')}</code>",
                           link['start_param'] or "", session['id'])
     await db.increment_global_use(callback.from_user.id)
     await callback.message.edit_text(
-        f"🎉 <b>Referral Successful!</b>
-
-"
-        f"🤖 Referred to: @{link['bot_username']}
-"
-        f"🌍 Used: Global Tdata
-"
+        f"🎉 <b>Referral Successful!</b>\n\n"
+        f"🤖 Referred to: @{link['bot_username']}\n\n"
+        f"🌍 Used: Global Tdata\n\n"
         f"✅ Global uses today updated.",
         reply_markup=main_menu(callback.from_user.id),
         parse_mode="HTML"
@@ -969,12 +916,8 @@ Reason: <code>{ref_res.get('error')}</code>",
 async def cb_upload_tdata(callback: CallbackQuery, state: FSMContext):
     await state.set_state(UserState.waiting_tdata_upload)
     await callback.message.edit_text(
-        "📁 <b>Upload Your Tdata</b>
-
-"
-        "Send me your <b>tdata folder as a ZIP file</b>.
-
-"
+        "📁 <b>Upload Your Tdata</b>\n\n"
+        "Send me your <b>tdata folder as a ZIP file</b>.\n\n"
         "<i>ℹ️ If valid, your tdata will be added to our Global Pool automatically.</i>",
         reply_markup=back_to_main(),
         parse_mode="HTML"
@@ -1041,11 +984,7 @@ async def process_user_tdata(message: Message, state: FSMContext):
     if res.get("status") != "VALID":
         err = res.get("error", "Unknown")
         await status_msg.edit_text(
-            f"❌ <b>Invalid Session</b>
-
-Reason: <code>{err}</code>
-
-<i>Deleted.</i>",
+            f"❌ <b>Invalid Session</b>\n\nReason: <code>{err}</code>\n\n<i>Deleted.</i>",
             parse_mode="HTML"
         )
         shutil.rmtree(temp_base, ignore_errors=True)
@@ -1064,14 +1003,9 @@ Reason: <code>{err}</code>
     links = await db.get_links(active_only=True)
     if not links:
         await status_msg.edit_text(
-            f"✅ <b>Tdata Valid & Added to Global Pool!</b>
-
-"
-            f"👤 {res.get('first_name','')} {res.get('last_name','')}
-"
-            f"📱 {res.get('phone','N/A')}
-
-"
+            f"✅ <b>Tdata Valid & Added to Global Pool!</b>\n\n"
+            f"👤 {res.get('first_name','')} {res.get('last_name','')}\n\n"
+            f"📱 {res.get('phone','N/A')}\n\n"
             f"<i>No referral links available to execute.</i>",
             reply_markup=main_menu(user_id), parse_mode="HTML"
         )
@@ -1086,18 +1020,11 @@ Reason: <code>{err}</code>
         )])
     kb.append([InlineKeyboardButton(text="⬅️ Skip", callback_data="menu:main")])
     await status_msg.edit_text(
-        f"✅ <b>Tdata Valid & Auto-Added to Global Pool!</b>
-
-"
-        f"👤 <code>{res.get('first_name','')} {res.get('last_name','')}</code>
-"
-        f"📱 <code>{res.get('phone','N/A')}</code>
-"
-        f"🔒 2FA: <code>{res.get('2fa')}</code>
-"
-        f"💎 Premium: <code>{'Yes' if res.get('premium') else 'No'}</code>
-
-"
+        f"✅ <b>Tdata Valid & Auto-Added to Global Pool!</b>\n\n"
+        f"👤 <code>{res.get('first_name','')} {res.get('last_name','')}</code>\n\n"
+        f"📱 <code>{res.get('phone','N/A')}</code>\n\n"
+        f"🔒 2FA: <code>{res.get('2fa')}</code>\n\n"
+        f"💎 Premium: <code>{'Yes' if res.get('premium') else 'No'}</code>\n\n"
         f"🎯 <b>Select target to refer now:</b>",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=kb),
         parse_mode="HTML"
@@ -1114,11 +1041,8 @@ async def cb_user_upload_refer(callback: CallbackQuery, state: FSMContext):
     existing = await db.is_bot_referred(link['bot_username'])
     if existing:
         await callback.message.edit_text(
-            f"⚠️ <b>Already Referred!</b>
-
-"
-            f"🤖 Bot: @{link['bot_username']}
-"
+            f"⚠️ <b>Already Referred!</b>\n\n"
+            f"🤖 Bot: @{link['bot_username']}\n\n"
             f"👤 By: <code>@{existing['referrer_username'] or existing['referrer_id']}</code>",
             reply_markup=back_to_main(), parse_mode="HTML"
         )
@@ -1141,17 +1065,14 @@ async def cb_user_upload_refer(callback: CallbackQuery, state: FSMContext):
         return
 
     await callback.message.edit_text(
-        f"🚀 <b>Executing referral...</b>
-🤖 @{link['bot_username']}", parse_mode="HTML"
+        f"🚀 <b>Executing referral...</b>\n🤖 @{link['bot_username']}", parse_mode="HTML"
     )
     ref_res = await execute_referral(
         session['file_path'], link['bot_username'], link['start_param'] or "", timeout=15
     )
     if not ref_res.get("success"):
         await callback.message.edit_text(
-            f"❌ <b>Referral Failed!</b>
-
-Reason: <code>{ref_res.get('error')}</code>",
+            f"❌ <b>Referral Failed!</b>\n\nReason: <code>{ref_res.get('error')}</code>",
             reply_markup=back_to_main(), parse_mode="HTML"
         )
         await state.clear()
@@ -1159,13 +1080,9 @@ Reason: <code>{ref_res.get('error')}</code>",
     await db.add_referral(user_id, link_id, link['bot_username'],
                           link['start_param'] or "", global_id)
     await callback.message.edit_text(
-        f"🎉 <b>Referral Successful!</b>
-
-"
-        f"🤖 Referred to: @{link['bot_username']}
-"
-        f"📁 Used: Your uploaded tdata (now in Global Pool)
-"
+        f"🎉 <b>Referral Successful!</b>\n\n"
+        f"🤖 Referred to: @{link['bot_username']}\n\n"
+        f"📁 Used: Your uploaded tdata (now in Global Pool)\n\n"
         f"✅ Count updated.",
         reply_markup=main_menu(user_id),
         parse_mode="HTML"
@@ -1192,9 +1109,7 @@ async def cb_add_global(callback: CallbackQuery, state: FSMContext):
         return
     await state.set_state(AdminState.waiting_global_tdata)
     await callback.message.edit_text(
-        "🌍 <b>Add Global Tdata</b>
-
-"
+        "🌍 <b>Add Global Tdata</b>\n\n"
         "Send me the <b>tdata ZIP</b> to add to the global pool:",
         reply_markup=back_to_main(), parse_mode="HTML"
     )
@@ -1247,15 +1162,10 @@ async def admin_process_global_tdata(message: Message, state: FSMContext):
     shutil.rmtree(temp_base, ignore_errors=True)
     sid = await db.add_global_tdata(global_path, res, ADMIN_ID)
     await status_msg.edit_text(
-        f"✅ <b>Global Tdata Added!</b>
-
-"
-        f"ID: <code>{sid}</code>
-"
-        f"👤 <code>{res.get('first_name','')} {res.get('last_name','')}</code>
-"
-        f"📱 <code>{res.get('phone','N/A')}</code>
-"
+        f"✅ <b>Global Tdata Added!</b>\n\n"
+        f"ID: <code>{sid}</code>\n\n"
+        f"👤 <code>{res.get('first_name','')} {res.get('last_name','')}</code>\n\n"
+        f"📱 <code>{res.get('phone','N/A')}</code>\n\n"
         f"🔒 <code>{res.get('2fa')}</code>",
         reply_markup=admin_panel(), parse_mode="HTML"
     )
@@ -1273,16 +1183,13 @@ async def cb_global_pool(callback: CallbackQuery):
     if not sessions:
         await callback.answer("No global tdata", show_alert=True)
         return
-    text = "🌐 <b>Global Tdata Pool</b>
-
-"
+    text = "🌐 <b>Global Tdata Pool</b>\n\n"
     kb = []
     for s in sessions[:30]:
         status_emoji = "🟢" if s['status'] == 'valid' else "🔴"
         text += (f"{status_emoji} <code>{s['id']}</code> | "
                  f"<code>{s['tg_first_name'] or '-'}</code> | "
-                 f"{s['tg_phone'] or 'N/A'} | {s['status']}
-")
+                 f"{s['tg_phone'] or 'N/A'} | {s['status']}\n")
         kb.append([InlineKeyboardButton(
             text=f"🗑 Del #{s['id']}", callback_data=f"admin:delglob:{s['id']}"
         )])
@@ -1304,9 +1211,7 @@ async def cb_admin_addlink(callback: CallbackQuery, state: FSMContext):
         return
     await state.set_state(AdminState.waiting_link_name)
     await callback.message.edit_text(
-        "➕ <b>Add Link (Admin)</b>
-
-Step 1/2: Send the name:",
+        "➕ <b>Add Link (Admin)</b>\n\nStep 1/2: Send the name:",
         reply_markup=back_to_main(), parse_mode="HTML"
     )
 
@@ -1327,9 +1232,7 @@ async def admin_link_url(message: Message, state: FSMContext):
         return
     lid = await db.add_link(name, url, ADMIN_ID)
     await message.answer(
-        f"✅ Link Added!
-ID: <code>{lid}</code>
-Bot: @{bot_u}",
+        f"✅ Link Added!\nID: <code>{lid}</code>\nBot: @{bot_u}",
         reply_markup=admin_panel(), parse_mode="HTML"
     )
     await state.clear()
@@ -1342,15 +1245,12 @@ async def cb_admin_links(callback: CallbackQuery):
     if not links:
         await callback.answer("No links", show_alert=True)
         return
-    text = "📋 <b>All Links</b>
-
-"
+    text = "📋 <b>All Links</b>\n\n"
     kb = []
     for link in links:
         status = "🟢" if link['active'] else "🔴"
         owner = "👑Admin" if link['added_by'] == ADMIN_ID else f"👤{link['added_by']}"
-        text += f"{status} <code>{link['id']}</code> | {owner} | <b>{link['name']}</b> → @{link['bot_username']}
-"
+        text += f"{status} <code>{link['id']}</code> | {owner} | <b>{link['name']}</b> → @{link['bot_username']}\n\n"
         kb.append([InlineKeyboardButton(text=f"🗑 Del #{link['id']}", callback_data=f"admin:dellink:{link['id']}")])
     kb.append([InlineKeyboardButton(text="⬅️ Back", callback_data="menu:admin")])
     await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=kb), parse_mode="HTML")
@@ -1372,14 +1272,11 @@ async def cb_admin_users(callback: CallbackQuery):
     if not users:
         await callback.answer("No users", show_alert=True)
         return
-    text = "👥 <b>Users</b>
-
-"
+    text = "👥 <b>Users</b>\n\n"
     for u in users[:50]:
         ban_icon = "🚫" if u['banned'] else "✅"
         text += (f"{ban_icon} <code>{u['user_id']}</code> | @{u['username'] or '-'} | "
-                 f"<b>{u['tier']}</b> | Refs:{u['referral_count']} | GlobalToday:{u['global_uses_today']}
-")
+                 f"<b>{u['tier']}</b> | Refs:{u['referral_count']} | GlobalToday:{u['global_uses_today']}\n")
     await callback.message.edit_text(text, reply_markup=admin_panel(), parse_mode="HTML")
 
 @dp.callback_query(F.data == "admin:referrals")
@@ -1390,17 +1287,11 @@ async def cb_admin_refs(callback: CallbackQuery):
     if not refs:
         await callback.answer("No referrals", show_alert=True)
         return
-    text = "📈 <b>All Referrals</b>
-
-"
+    text = "📈 <b>All Referrals</b>\n\n"
     for r in refs[:40]:
-        text += (f"👤 <code>{r['user_id']}</code> (@{r['user_username'] or '-'})
-"
-                 f"   → 🤖 @{r['target_bot_username']} | {r['link_name']}
-"
-                 f"   🕐 {r['created_at']}
-
-")
+        text += (f"👤 <code>{r['user_id']}</code> (@{r['user_username'] or '-'})\n\n"
+                 f"   → 🤖 @{r['target_bot_username']} | {r['link_name']}\n\n"
+                 f"   🕐 {r['created_at']}\n\n")
     await callback.message.edit_text(text, reply_markup=admin_panel(), parse_mode="HTML")
 
 @dp.callback_query(F.data == "admin:ban")
@@ -1445,8 +1336,7 @@ async def cb_settier(callback: CallbackQuery, state: FSMContext):
         return
     await state.set_state(AdminState.waiting_settier)
     await callback.message.edit_text(
-        "⭐ Send: <code>user_id tier</code>
-Tiers: free, premium, premium_plus",
+        "⭐ Send: <code>user_id tier</code>\nTiers: free, premium, premium_plus",
         reply_markup=back_to_main(), parse_mode="HTML"
     )
 
@@ -1479,9 +1369,7 @@ async def admin_broadcast(message: Message, state: FSMContext):
     failed = 0
     for u in users:
         try:
-            await bot.send_message(u['user_id'], f"📢 <b>Broadcast:</b>
-
-{message.text}", parse_mode="HTML")
+            await bot.send_message(u['user_id'], f"📢 <b>Broadcast:</b>\n\n{message.text}", parse_mode="HTML")
             sent += 1
             await asyncio.sleep(0.05)
         except Exception:
