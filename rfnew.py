@@ -376,169 +376,79 @@ def fmt_size(bytes_val: int) -> str:
 
 
 async def mtproto_download_with_progress(message: Message, destination_path: str, status_msg: Message, num_workers: int = 12, chunk_size: int = 1048576) -> Tuple[bool, str]:
-    """Download file using MTProto (Telethon) with parallel chunk workers. Supports 2GB+."""
-    try:
-        client = await get_mtproto_client()
-        total_size = message.document.file_size or 0
+    """Download a Telegram document with resilient MTProto streaming and Bot API fallback."""
+    total_size = message.document.file_size or 0
+    start_time = time.time()
+    downloaded_bytes = 0
+    last_update = 0.0
+    lock = asyncio.Lock()
 
-        # Get the message via MTProto to access media
-        entity = await client.get_entity(message.chat.id)
-        tg_msg = await client.get_messages(entity, ids=message.message_id)
-
-        if not tg_msg or not tg_msg.media:
-            return False, "Message has no media (MTProto)"
-
-        media = tg_msg.media
-        start_time = time.time()
-        last_update = start_time
-        downloaded_bytes = 0
-        lock = asyncio.Lock()
-
-        # Adjust workers based on file size (min 4, max 16, ~1 worker per 8MB)
-        active_workers = num_workers
-        if total_size > 0:
-            active_workers = min(16, max(4, total_size // (8 * 1024 * 1024)))
-            active_workers = min(active_workers, num_workers)
-
-        async def progress_updater():
-            nonlocal last_update
-            while True:
-                await asyncio.sleep(1.5)
-                now = time.time()
-                async with lock:
-                    current = downloaded_bytes
-                if current >= total_size:
-                    break
-                if now - last_update < 1.5:
-                    continue
-                last_update = now
-                pct = current / total_size * 100 if total_size else 0
-                elapsed = now - start_time
-                speed = current / elapsed if elapsed > 0 else 0
-                eta = (total_size - current) / speed if speed > 0 else 0
-                bar = progress_bar(pct)
-                try:
-                    await status_msg.edit_text(
-                        f"⏳ <b>Downloading via MTProto...</b>
-
-"
-                        f"{bar} <b>{pct:.1f}%</b>
-
-"
-                        f"📦 {fmt_size(current)} / {fmt_size(total_size)}
-"
-                        f"🚀 {fmt_size(speed)}/s
-"
-                        f"⏱️ ETA: {fmt_time(eta)}
-"
-                        f"⚡ Workers: <code>{active_workers}</code> | Chunk: <code>{fmt_size(chunk_size)}</code>
-
-"
-                        f"<i>Parallel MTProto engine — 2GB+ supported</i>",
-                        parse_mode="HTML"
-                    )
-                except Exception:
-                    pass
-
-        async def worker_download(worker_id: int, offset: int, limit: int):
-            nonlocal downloaded_bytes
-            part_path = f"{destination_path}.part{worker_id}"
-            try:
-                with open(part_path, 'wb') as f:
-                    async for chunk in client.iter_download(
-                        media,
-                        offset=offset,
-                        limit=limit,
-                        request_size=chunk_size
-                    ):
-                        f.write(chunk)
-                        async with lock:
-                            downloaded_bytes += len(chunk)
-                return part_path
-            except Exception:
-                try:
-                    os.remove(part_path)
-                except:
-                    pass
-                raise
-
-        # Calculate byte ranges for each worker
-        tasks = []
-        if total_size > 0:
-            bytes_per_worker = (total_size + active_workers - 1) // active_workers
-            for i in range(active_workers):
-                start = i * bytes_per_worker
-                if start >= total_size:
-                    break
-                limit = min(bytes_per_worker, total_size - start)
-                tasks.append(worker_download(i, start, limit))
-        else:
-            # Unknown size - single worker fallback
-            tasks.append(worker_download(0, 0, None))
-
-        # Start progress updater
-        progress_task = asyncio.create_task(progress_updater())
-
-        # Execute parallel downloads
-        part_files = await asyncio.gather(*tasks, return_exceptions=True)
-
-        # Stop progress updater
-        progress_task.cancel()
-        try:
-            await progress_task
-        except asyncio.CancelledError:
-            pass
-
-        # Check for errors
-        for result in part_files:
-            if isinstance(result, Exception):
-                for i in range(active_workers):
-                    try:
-                        os.remove(f"{destination_path}.part{i}")
-                    except:
-                        pass
-                return False, f"Download error: {str(result)[:200]}"
-
-        # Merge part files into final file
-        def merge_parts():
-            with open(destination_path, 'wb') as outfile:
-                for part_path in part_files:
-                    with open(part_path, 'rb') as infile:
-                        while True:
-                            data = infile.read(8 * 1024 * 1024)  # 8MB merge buffer
-                            if not data:
-                                break
-                            outfile.write(data)
-                    try:
-                        os.remove(part_path)
-                    except:
-                        pass
-
-        await asyncio.get_event_loop().run_in_executor(None, merge_parts)
-
-        # Final success message
-        elapsed = time.time() - start_time
+    async def update_progress(force: bool = False, final: bool = False):
+        nonlocal last_update
+        now = time.time()
+        if not force and now - last_update < 2.0:
+            return
+        last_update = now
+        async with lock:
+            current = downloaded_bytes
+        pct = min(100.0, current / total_size * 100) if total_size else 0.0
+        elapsed = max(now - start_time, 0.001)
+        speed = current / elapsed
+        eta = (total_size - current) / speed if total_size and speed > 0 else 0
+        title = "✅ <b>Download Complete!</b>" if final else "⏳ <b>Downloading via MTProto...</b>"
         try:
             await status_msg.edit_text(
-                f"✅ <b>Download Complete!</b>
-
-"
-                f"📦 {fmt_size(total_size)} downloaded via MTProto
-"
-                f"⏱️ Time: {fmt_time(elapsed)}
-"
-                f"⚡ Avg Speed: {fmt_size(total_size / elapsed if elapsed > 0 else 0)}/s
-
-"
-                f"🔍 Now extracting & scanning sessions...",
-                parse_mode="HTML"
+                f"{title}\n\n"
+                f"{progress_bar(pct)} <b>{pct:.1f}%</b>\n\n"
+                f"📦 {fmt_size(current)} / {fmt_size(total_size)}\n"
+                f"🚀 {fmt_size(speed)}/s\n"
+                f"⏱️ ETA: {fmt_time(eta)}\n"
+                f"⚡ Chunk: <code>{fmt_size(chunk_size)}</code>\n\n"
+                f"<i>{'Now extracting & scanning sessions...' if final else 'MTProto streaming engine — 2GB+ supported'}</i>",
+                parse_mode="HTML",
             )
-        except Exception:
-            pass
-        return True, ""
+        except Exception as exc:
+            logger.debug("Progress update failed: %s", exc)
 
-    except Exception as e:
-        return False, str(e)[:300]
+    def progress_callback(current: int, total: int):
+        nonlocal downloaded_bytes
+        downloaded_bytes = current
+        asyncio.create_task(update_progress())
+
+    try:
+        client = await get_mtproto_client()
+        entity = await client.get_entity(message.chat.id)
+        tg_msg = await client.get_messages(entity, ids=message.message_id)
+        if not tg_msg or not tg_msg.media:
+            raise RuntimeError("Message has no MTProto media")
+
+        await client.download_media(
+            tg_msg,
+            file=destination_path,
+            part_size_kb=max(64, min(512, chunk_size // 1024)),
+            progress_callback=progress_callback,
+        )
+        downloaded_bytes = os.path.getsize(destination_path) if os.path.exists(destination_path) else total_size
+        await update_progress(force=True, final=True)
+        return True, ""
+    except Exception as mtproto_error:
+        logger.warning("MTProto download failed, trying Bot API fallback: %s", mtproto_error)
+        try:
+            await status_msg.edit_text(
+                "⚠️ <b>MTProto download failed.</b>\n\nTrying Bot API fallback...",
+                parse_mode="HTML",
+            )
+            await message.bot.download(message.document, destination=destination_path)
+            downloaded_bytes = os.path.getsize(destination_path) if os.path.exists(destination_path) else total_size
+            await update_progress(force=True, final=True)
+            return True, ""
+        except Exception as bot_error:
+            try:
+                if os.path.exists(destination_path):
+                    os.remove(destination_path)
+            except OSError:
+                pass
+            return False, f"MTProto failed: {str(mtproto_error)[:160]} | Bot API failed: {str(bot_error)[:160]}"
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2160,12 +2070,11 @@ async def main():
     logger.info("[1/3] Database initialized")
 
     try:
-        await init_mtproto()
+        await asyncio.wait_for(init_mtproto(), timeout=45)
         logger.info("[2/3] MTProto client connected (2GB+ downloads enabled)")
     except Exception as e:
         logger.error("[2/3] MTProto init failed: %s", e)
-        logger.critical("Cannot start without MTProto client!")
-        return
+        logger.warning("Continuing with Bot API polling so /start remains responsive; large downloads will use fallback.")
 
     asyncio.create_task(hourly_validator())
     logger.info("[3/3] Hourly validator started")
@@ -2174,7 +2083,8 @@ async def main():
 
     logger.info("⚡ AKAZA x Reffer is LIVE! Send /start to the bot.")
     try:
-        await dp.start_polling(bot)
+        await bot.delete_webhook(drop_pending_updates=True)
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     except Exception as e:
         logger.critical("POLLING CRASHED: %s", e)
         raise
